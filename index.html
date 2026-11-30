@@ -155,22 +155,105 @@ const fmt=(k,o={weekday:'short',day:'numeric',month:'short'})=>parse(k).toLocale
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 let view=todayK(),tab='today',meal='Breakfast',results=[],sheetItem=null,scanStream=null,searchQ='';
 
-/* built-in foods, per 100 g: name, kcal, protein, fat, net carbs, default grams, portion label */
+/* built-in foods, per 100 g: name, kcal, protein, fat, net carbs, default grams, portion label, Greek search words */
 const FOODS=[
-['Egg',143,12.6,9.5,0.7,50,'1 egg'],['Halloumi',321,21,25,1.5,30,'1 slice'],['Feta',264,14,21,4,30,'1 chunk'],
-['Hard cheese (kefalotyri, graviera, cheddar)',395,25,32,1.3,30,'1 slice'],['Cream cheese',342,6,34,4,30,'2 tbsp'],
-['Greek yoghurt 10% fat',130,6,10,4,150,'1 pot'],['Chicken breast, cooked',165,31,3.6,0,150,'1 breast'],
-['Chicken thigh, cooked with skin',229,24,15,0,120,'1 thigh'],['Pork souvlaki, grilled',210,27,11,0,80,'1 skewer'],
-['Sheftalia',290,15,25,2,60,'1 sheftalia'],['Beef mince 20%, cooked',254,26,17,0,150,'1 portion'],
-['Salmon, cooked',206,22,12,0,150,'1 fillet'],['Tuna in olive oil, drained',198,29,8,0,80,'1 small tin'],
-['Bacon, cooked',541,37,42,1.4,20,'2 rashers'],['Avocado',160,2,15,1.8,100,'half'],['Olive oil',884,0,100,0,14,'1 tbsp'],
-['Butter',717,0.9,81,0.1,10,'1 knob'],['Mayonnaise',680,1,75,0.6,15,'1 tbsp'],['Olives',145,1,15,0.5,30,'8 olives'],
-['Tzatziki',120,4,10,4,50,'2 tbsp'],['Cucumber',15,0.7,0.1,2.2,100,'1/3 cucumber'],['Tomato',18,0.9,0.2,2.7,100,'1 tomato'],
-['Salad leaves / lettuce',15,1.4,0.2,1.4,50,'1 bowl'],['Spinach',23,2.9,0.4,1.4,80,'1 handful'],['Broccoli',34,2.8,0.4,4,100,'1 portion'],
-['Cauliflower',25,1.9,0.3,3,100,'1 portion'],['Courgette',17,1.2,0.3,2.1,100,'half'],['Mushrooms',22,3.1,0.3,2.3,80,'1 handful'],
-['Almonds',579,21,50,9.5,30,'1 handful'],['Walnuts',654,15,65,7,30,'1 handful'],['Chia seeds',486,17,31,8,15,'1 tbsp'],
-['Strawberries',32,0.7,0.3,5.7,100,'6 berries'],['Dark chocolate 85%',584,12.5,46,19,10,'1 square'],['Double cream',340,2.8,36,2.8,30,'2 tbsp']
-].map(a=>({name:a[0],per:{kcal:a[1],p:a[2],f:a[3],c:a[4],fib:0},g:a[5],label:a[6],src:'built-in'}));
+/* eggs, dairy, cheese */
+['Egg',143,12.6,9.5,0.7,50,'1 egg','αυγο'],['Omelette with feta',210,14,17,1,150,'2-egg omelette','ομελετα'],
+['Strapatsada (eggs with tomato)',130,7,10,3,200,'1 plate','στραπατσαδα'],['Kolokithia me avga (courgettes with eggs)',110,6,8,3,200,'1 plate','κολοκυθια αυγα'],
+['Halloumi',321,21,25,1.5,30,'1 slice','χαλλουμι χαλουμι'],['Feta',264,14,21,4,30,'1 chunk','φετα'],['Anari, fresh',180,11,14,3,50,'1 portion','αναρη'],
+['Hard cheese (kefalotyri, graviera, cheddar)',395,25,32,1.3,30,'1 slice','κεφαλοτυρι γραβιερα'],['Kasseri',360,25,28,1.5,30,'1 slice','κασερι'],
+['Saganaki (fried cheese)',330,18,26,6,80,'1 portion','σαγανακι'],['Bouyiourdi (baked feta)',230,11,19,3,150,'1 portion','μπουγιουρντι'],
+['Cream cheese',342,6,34,4,30,'2 tbsp'],['Greek yoghurt 10% fat',130,6,10,4,150,'1 pot','γιαουρτι'],['Greek yoghurt 2%',75,10,2,4,170,'1 pot','γιαουρτι'],
+['Greek yoghurt 0%',55,10,0,4,170,'1 pot','γιαουρτι'],['Ayran (Cypriot yoghurt drink)',40,2,2,3,250,'1 bottle','αιραν'],
+['Milk, full fat',64,3.3,3.6,4.7,200,'1 glass','γαλα'],['Milk, semi-skimmed',47,3.4,1.6,4.8,200,'1 glass','γαλα'],['Double cream',340,2.8,36,2.8,30,'2 tbsp','κρεμα'],
+/* meat */
+['Chicken breast, cooked',165,31,3.6,0,150,'1 breast','κοτοπουλο στηθος'],['Chicken thigh, cooked with skin',229,24,15,0,120,'1 thigh','κοτοπουλο μπουτι'],
+['Rotisserie chicken (kotopoulo souvla)',215,25,12,0,200,'quarter chicken','κοτοπουλο σουβλα'],['Chicken souvlaki, grilled',180,28,7,1,80,'1 skewer','σουβλακι κοτοπουλο'],
+['Pork souvlaki, grilled',210,27,11,0,80,'1 skewer','σουβλακι χοιρινο'],['Souvla, pork',250,26,16,0,150,'1 portion','σουβλα χοιρινη'],
+['Souvla, lamb',270,25,19,0,150,'1 portion','σουβλα αρνι'],['Souvla, chicken',190,27,9,0,150,'1 portion','σουβλα κοτοπουλο'],
+['Sheftalia',290,15,25,2,60,'1 sheftalia','σεφταλια σιεφταλια'],['Pork chop, grilled',230,26,14,0,150,'1 chop','μπριζολα χοιρινη'],
+['Pork chop, fat trimmed',190,28,8,0,150,'1 chop','μπριζολα'],['Beef steak, grilled',220,27,12,0,200,'1 steak','μπριζολα μοσχαρι'],
+['Lamb chops (paidakia)',290,24,21,0,120,'3 chops (meat)','παιδακια'],['Lamb leg, roast',230,26,14,0,150,'1 portion','αρνι'],
+['Kontosouvli',250,24,17,1,150,'1 portion','κοντοσουβλι'],['Kokoretsi',280,17,23,1,100,'1 portion','κοκορετσι'],
+['Pork gyros (meat only)',250,18,18,3,150,'1 portion','γυρος'],['Chicken gyros (meat only)',200,22,12,2,150,'1 portion','γυρος κοτοπουλο'],
+['Biftekia (Greek burger, no bun)',240,17,17,5,120,'1 bifteki','μπιφτεκι'],['Keftedes (fried meatballs)',260,16,17,9,30,'1 meatball','κεφτεδες'],
+['Beef mince 20%, cooked',254,26,17,0,150,'1 portion','κιμας'],['Bacon, cooked',541,37,42,1.4,20,'2 rashers','μπεικον'],
+['Lountza',160,26,6,1,30,'2 slices','λουντζα'],['Hiromeri',270,30,16,1,30,'3 slices','χοιρομερι'],
+['Loukaniko (Cypriot village sausage)',320,16,28,1,75,'1 sausage','λουκανικο'],['Pastourmas (Cypriot sausage)',350,20,30,2,50,'1 piece','παστουρμας'],
+['Salami',400,22,34,1,30,'5 slices','σαλαμι'],['Ham, cooked',110,17,4,1,30,'2 slices','ζαμπον'],['Turkey slices',110,18,3,3,30,'2 slices','γαλοπουλα'],
+/* fish and seafood */
+['Salmon, cooked',206,22,12,0,150,'1 fillet','σολομος'],['Tuna in olive oil, drained',198,29,8,0,80,'1 small tin','τονος'],
+['Sea bream, grilled (tsipoura)',170,24,8,0,250,'1 fish (flesh)','τσιπουρα'],['Sea bass, grilled (lavraki)',150,23,6,0,250,'1 fish (flesh)','λαβρακι'],
+['Octopus, grilled',160,25,5,3,150,'1 portion','χταποδι'],['Calamari, grilled',150,24,5,3,150,'1 portion','καλαμαρι'],
+['Calamari, fried',190,16,8,13,150,'1 portion','καλαμαρι τηγανητο'],['Marides, fried (whitebait)',290,20,20,8,150,'1 portion','μαριδες'],
+['Cod, fried (bakaliaros)',220,18,11,12,150,'1 portion','μπακαλιαρος'],['Prawns, grilled',100,21,1.5,0.5,150,'1 portion','γαριδες'],
+['Fish soup (psarosoupa)',60,6,2,4,350,'1 bowl','ψαροσουπα'],
+/* Cypriot and Greek mains */
+['Kleftiko (lamb, meat only)',250,23,17,0,250,'1 portion','κλεφτικο'],['Kleftiko with potatoes',190,14,11,9,400,'1 plate','κλεφτικο πατατες'],
+['Stifado (beef)',150,14,8,5,300,'1 plate','στιφαδο'],['Afelia (pork in wine and coriander)',230,20,15,3,250,'1 plate','αφελια'],
+['Tavas',170,14,10,6,300,'1 plate','ταβας'],['Kokkinisto (beef in tomato)',150,16,8,4,250,'1 plate','κοκκινιστο'],
+['Kotopoulo lemonato (lemon chicken with potatoes)',150,14,8,6,350,'1 plate','κοτοπουλο λεμονατο'],['Soutzoukakia',190,12,12,8,250,'1 plate','σουτζουκακια'],
+['Youvarlakia',100,6,5,7,350,'1 bowl','γιουβαρλακια'],['Giouvetsi (meat with orzo)',170,10,7,16,350,'1 plate','γιουβετσι'],
+['Moussaka',160,7,11,9,350,'1 piece','μουσακας'],['Pastitsio',190,9,10,17,300,'1 piece','παστιτσιο'],
+['Makaronia tou fournou (Cypriot pastitsio)',190,9,9,18,300,'1 piece','μακαρονια του φουρνου'],
+['Koupepia (stuffed vine leaves, meat and rice)',160,7,8,14,150,'5 pieces','κουπεπια'],['Dolmades (rice, no meat)',180,3,9,20,100,'5 pieces','ντολμαδες'],
+['Lahanodolmades (stuffed cabbage)',110,6,5,10,300,'1 plate','λαχανοντολμαδες'],['Gemista (stuffed tomatoes/peppers)',110,2,5,14,300,'2 pieces','γεμιστα'],
+['Papoutsakia',150,7,10,8,300,'2 pieces','παπουτσακια'],['Imam baildi',120,2,9,8,300,'1 plate','ιμαμ'],
+['Kolokasi with pork',110,6,6,9,300,'1 plate','κολοκασι'],['Louvi me lahana (black-eyed beans with greens)',90,5,3,11,300,'1 plate','λουβι λουβια'],
+['Fasolada (bean soup)',90,4,3,11,350,'1 bowl','φασολαδα'],['Fakes (lentil soup)',100,6,3,12,350,'1 bowl','φακες'],
+['Revithia (chickpea soup)',110,5,4,13,350,'1 bowl','ρεβυθια'],['Fasolakia (green beans in tomato)',90,2,6,6,300,'1 plate','φασολακια'],
+['Briam (baked vegetables)',100,2,7,7,300,'1 plate','μπριαμ'],['Bamies (okra stew)',85,2,5,7,300,'1 plate','μπαμιες'],
+['Spanakorizo',120,3,5,16,300,'1 plate','σπανακορυζο'],['Avgolemono soup',70,5,2,7,350,'1 bowl','αυγολεμονο'],
+['Trahanas soup',80,4,3,9,350,'1 bowl','τραχανας'],['Ravioles (Cypriot halloumi ravioli)',200,9,8,23,250,'1 plate','ραβιολες'],
+['Horta (boiled greens with olive oil)',70,2.5,5,2.5,150,'1 plate','χορτα'],['Grilled vegetables',70,1.5,5,5,150,'1 portion','λαχανικα'],
+/* wraps, pies, bakery */
+['Gyros pitta wrap (complete)',230,10,10,24,300,'1 wrap','γυρος πιτα'],['Souvlaki pitta wrap (complete)',220,12,9,22,300,'1 wrap','σουβλακι πιτα'],
+['Sheftalia pitta (complete)',240,10,13,21,300,'1 pitta','σεφταλια πιτα'],['Spanakopita',270,7,17,22,150,'1 piece','σπανακοπιτα'],
+['Tiropita',330,10,22,23,120,'1 piece','τυροπιτα'],['Kreatopita (meat pie)',280,11,16,23,150,'1 piece','κρεατοπιτα'],
+['Halloumopita',300,11,15,30,100,'1 piece','χαλλουμοπιτα'],['Pourekia with anari',380,8,20,42,60,'1 pourekia','πουρεκια'],
+['Flaouna',330,14,16,32,100,'1 flaouna','φλαουνα'],['Elioti (olive bread)',290,7,10,43,60,'1 roll','ελιωτη'],
+['Koulouri',330,10,6,58,100,'1 koulouri','κουλουρι'],['Pitta bread',275,9,1.2,55,60,'1 pitta','πιτα'],
+['Village bread',250,8,2,48,40,'1 slice','ψωμι'],['Bougatsa (cream)',260,5,12,32,150,'1 portion','μπουγατσα'],
+['Dakos',200,5,12,18,150,'1 dakos','ντακος'],['Kolokithokeftedes (courgette fritters)',200,5,12,17,50,'1 fritter','κολοκυθοκεφτεδες'],
+/* salads and dips */
+['Village salad (horiatiki) with feta and oil',140,4,12,4,300,'1 bowl','χωριατικη σαλατα'],['Cypriot salad',70,2,5,4,200,'1 bowl','σαλατα'],
+['Tzatziki',120,4,10,4,50,'2 tbsp','τζατζικι'],['Taramosalata',450,3,46,8,30,'1 tbsp','ταραμοσαλατα ταραμας'],
+['Melitzanosalata',130,2,11,6,50,'2 tbsp','μελιτζανοσαλατα'],['Tahinosalata',280,8,24,7,30,'1 tbsp','ταχινι'],
+['Tyrokafteri / htipiti',250,9,22,4,40,'2 tbsp','τυροκαυτερη χτυπητη'],['Skordalia',230,2,18,15,50,'2 tbsp','σκορδαλια'],
+['Hummus',170,7,10,10,50,'2 tbsp','χουμους'],['Fava',140,7,5,16,100,'1 portion','φαβα'],['Tahini',600,17,53,11,15,'1 tbsp','ταχινι'],
+/* sides and carbs */
+['Taverna chips',310,3.5,15,39,150,'1 portion','πατατες τηγανητες'],['Lemon potatoes (oven)',150,2,7,19,200,'1 portion','πατατες φουρνου'],
+['Potatoes, boiled',87,1.9,0.1,18,200,'1 portion','πατατες'],['Rice, cooked',130,2.7,0.3,28,200,'1 portion','ρυζι'],
+['Rice pilaf',150,3,4,26,200,'1 portion','πιλαφι'],['Pourgouri (bulgur pilaf)',150,4,4,24,200,'1 portion','πουργουρι'],
+['Pasta, cooked',158,5.8,0.9,31,200,'1 portion','μακαρονια'],['Pizza',270,11,10,32,120,'1 slice','πιτσα'],
+['Burger with bun',250,13,12,22,200,'1 burger','μπεργκερ'],['Club sandwich',230,12,10,22,300,'1 sandwich','κλαμπ'],
+/* vegetables, fats, nuts */
+['Avocado',160,2,15,1.8,100,'half','αβοκαντο'],['Olive oil',884,0,100,0,14,'1 tbsp','ελαιολαδο'],['Butter',717,0.9,81,0.1,10,'1 knob','βουτυρο'],
+['Mayonnaise',680,1,75,0.6,15,'1 tbsp','μαγιονεζα'],['Olives',145,1,15,0.5,30,'8 olives','ελιες'],
+['Cucumber',15,0.7,0.1,2.2,100,'1/3 cucumber','αγγουρι'],['Tomato',18,0.9,0.2,2.7,100,'1 tomato','ντοματα'],
+['Salad leaves / lettuce',15,1.4,0.2,1.4,50,'1 bowl','μαρουλι'],['Spinach',23,2.9,0.4,1.4,80,'1 handful','σπανακι'],
+['Broccoli',34,2.8,0.4,4,100,'1 portion','μπροκολο'],['Cauliflower',25,1.9,0.3,3,100,'1 portion','κουνουπιδι'],
+['Courgette',17,1.2,0.3,2.1,100,'half','κολοκυθι'],['Mushrooms',22,3.1,0.3,2.3,80,'1 handful','μανιταρια'],
+['Almonds',579,21,50,9.5,30,'1 handful','αμυγδαλα'],['Walnuts',654,15,65,7,30,'1 handful','καρυδια'],
+['Pistachios',560,20,45,18,30,'1 handful','φιστικια'],['Peanuts',567,26,49,7,30,'1 handful','φιστικια'],
+['Sunflower seeds (passatempo)',580,21,51,11,30,'1 handful','πασατεμπο'],['Chia seeds',486,17,31,8,15,'1 tbsp'],
+/* fruit */
+['Strawberries',32,0.7,0.3,5.7,100,'6 berries','φραουλες'],['Watermelon',30,0.6,0.2,7.2,300,'1 slice','καρπουζι'],
+['Grapes',69,0.7,0.2,17,100,'1 small bunch','σταφυλια'],['Figs',74,0.8,0.3,16,50,'1 fig','συκα'],
+['Orange',47,0.9,0.1,9.4,150,'1 orange','πορτοκαλι'],['Apple',52,0.3,0.2,11.4,150,'1 apple','μηλο'],['Banana',89,1.1,0.3,20,120,'1 banana','μπανανα'],
+/* sweets */
+['Dark chocolate 85%',584,12.5,46,19,10,'1 square','σοκολατα'],['Baklava',430,6,26,45,70,'1 piece','μπακλαβας'],
+['Galaktoboureko',250,5,10,35,150,'1 piece','γαλακτομπουρεκο'],['Loukoumades',330,4,15,45,100,'1 portion','λουκουμαδες'],
+['Rizogalo',130,3.5,3.5,21,200,'1 bowl','ριζογαλο'],['Pastelli',470,14,30,36,30,'1 bar','παστελι'],
+['Soutzoukos',340,6,12,55,50,'1 piece','σουτζουκος'],['Loukoumi',350,0,0.5,88,20,'1 piece','λουκουμι'],
+['Glyko tou koutaliou (spoon sweet)',280,0.3,0.1,70,20,'1 spoon','γλυκο του κουταλιου'],['Melomakarona',450,5,22,58,40,'1 piece','μελομακαρονα'],
+['Kourabiedes',520,7,32,52,30,'1 piece','κουραμπιεδες'],['Honey',304,0.3,0,82,20,'1 tbsp','μελι'],['Sugar',400,0,0,100,5,'1 tsp','ζαχαρη'],
+/* drinks */
+['Freddo espresso (black)',1,0.1,0,0,300,'1 cup','φρεντο'],['Freddo cappuccino (full milk, no sugar)',27,1.5,1.5,2,300,'1 cup','φρεντο καπουτσινο'],
+['KEO beer',42,0.4,0,3.5,330,'1 bottle','μπυρα'],['Dry wine (red or white)',83,0.1,0,2.6,150,'1 glass','κρασι'],
+['Zivania',260,0,0,0,50,'1 shot','ζιβανια'],['Ouzo',230,0,0,0,50,'1 glass','ουζο'],['Commandaria',300,0,0,30,50,'1 small glass','κουμανδαρια']
+].map(a=>({name:a[0],per:{kcal:a[1],p:a[2],f:a[3],c:a[4],fib:0},g:a[5],label:a[6],alt:a[7]||'',src:'built-in'}));
+const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 
 /* data helpers */
 const blank=()=>({water:0,freddo:0,walk:false,walkMin:'',breaks:0,salt:false,pot:false,mag:false,energy:0,sleep:0,foods:[],notes:''});
@@ -294,7 +377,7 @@ function foodRow(f,i){return`<div class="item"><div class="grow"><div class="t">
 function vFood(){
   const k=view,d=peek(k),t=tot(k),c=calc(k),al=allowance(k,c);
   const q=searchQ.trim().toLowerCase(),lib=[...S.custom.map(x=>({...x,src:'custom'})),...FOODS];
-  const quick=(q?lib.filter(x=>x.name.toLowerCase().includes(q)):lib).slice(0,q?40:14);
+  const nq=norm(q),quick=(q?lib.filter(x=>norm(x.name+' '+(x.alt||'')).includes(nq)):lib).slice(0,q?60:14);
   let h=`<section class="card hero"><div class="mute">${esc(fmt(k,{weekday:'long',day:'numeric',month:'long'}))}</div>
   <div class="big">${Math.round(t.kcal)}<small> kcal${al?` of ${al.today}`:''}</small></div>
   <div class="mute">Protein ${r1(t.p)} g · Fat ${r1(t.f)} g · Net carbs ${r1(t.c)} g${c?` of ${c.carbs}`:''}</div></section>`;
