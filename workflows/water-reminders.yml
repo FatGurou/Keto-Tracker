@@ -1,0 +1,29 @@
+name: Water reminders
+
+# Sends a "drink water" push to your phone through ntfy (https://ntfy.sh).
+# Setup: see "Water notifications" in README.md.
+
+on:
+  schedule:
+    # Times are in UTC. Cyprus is UTC+2 in winter and UTC+3 in summer (from the last Sunday of March).
+    # "3 7-19/2" = 07:03, 09:03 ... 19:03 UTC = 09:03 to 21:03 Cyprus winter time, every 2 hours.
+    # In summer, change it to "3 6-18/2 * * *" to keep the same local times.
+    - cron: '3 7-19/2 * * *'
+  workflow_dispatch: # lets you send a test from the Actions tab
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send water reminder
+        env:
+          TOPIC: ${{ secrets.NTFY_TOPIC }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$TOPIC" ]; then
+            echo "Add a repository secret called NTFY_TOPIC first (see README)."
+            exit 1
+          fi
+          args=(-s -H "Title: Water time" -H "Tags: droplet" -H "Priority: default")
+          if [ -n "$APP_URL" ]; then args+=(-H "Click: $APP_URL"); fi
+          curl "${args[@]}" -d "Have a glass of water and log it in Keto Tracker." "https://ntfy.sh/$TOPIC"
