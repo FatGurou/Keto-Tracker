@@ -1,5 +1,5 @@
 // Keto Tracker service worker: offline support and notification clicks.
-const CACHE = 'keto-tracker-v1';
+const CACHE = 'keto-tracker-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

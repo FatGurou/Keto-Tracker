@@ -318,7 +318,7 @@ function vFood(){
   h+=any?'':'<p class="mute">Nothing logged yet.</p>';
   return h+'</section>';
 }
-function resultsHtml(){if(!results.length)return'';if(results[0]==='loading')return'<p class="mute">Searching…</p>';if(results[0]==='none')return'<p class="mute">No products found. Try another word or a custom food.</p>';if(results[0]==='err')return'<p class="mute">Couldn\'t reach the food database. Check your connection.</p>';
+function resultsHtml(){if(!results.length)return'';if(results[0]==='loading')return'<p class="mute">Searching…</p>';if(results[0]==='none')return'<p class="mute">No products found. Try another word or a custom food.</p>';if(results[0]==='err')return'<p class="mute">The online food database didn\'t answer (it\'s a free service and is sometimes slow or busy). Wait a minute and search again, scan the barcode, or use the quick foods below.</p>';
   return results.map((x,i)=>`<div class="item"><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">per 100 g: ${Math.round(x.per.kcal)} kcal · P ${r1(x.per.p)} · F ${r1(x.per.f)} · C ${r1(x.per.c)}</div></div>${carbTag(x.per.c)}<button data-act="pickRes" data-v="${i}">Add</button></div>`).join('')}
 function character(bmi){
   const lv=bmiLevel(bmi),rx=[32,42,52,62,72,84][lv],cx=150,cy=112,ry=58;let s='';
@@ -445,10 +445,15 @@ function closeSheet(){$('#sheet').classList.remove('open');sheetItem=null;stopSc
 /* Open Food Facts */
 function offMap(p){const n=p.nutriments||{};let kcal=n['energy-kcal_100g'];if(kcal==null&&n['energy_100g']!=null)kcal=n['energy_100g']/4.184;if(kcal==null||isNaN(+kcal))return null;
   const brand=p.brands?String(p.brands).split(',')[0]:'';return{name:(p.product_name||'Unnamed product')+(brand?' · '+brand:''),per:{kcal:+kcal,p:+n.proteins_100g||0,f:+n.fat_100g||0,c:+n.carbohydrates_100g||0,fib:+n.fiber_100g||0},g:+p.serving_quantity||100,src:'off'}}
+async function getJson(url,ms){const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),ms);
+  try{const r=await fetch(url,{signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
 async function search(q){
   results=['loading'];$('#results').innerHTML=resultsHtml();
-  try{const r=await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_terms='+encodeURIComponent(q)+'&search_simple=1&action=process&json=1&page_size=20&fields=code,product_name,brands,nutriments,serving_quantity');
-    const j=await r.json();results=(j.products||[]).map(offMap).filter(Boolean);if(!results.length)results=['none']}catch(e){results=['err']}
+  const F='code,product_name,brands,nutriments,serving_quantity';let list=null;
+  /* 1) new Search-a-licious API, 2) legacy search as fallback */
+  try{const j=await getJson('https://search.openfoodfacts.org/search?q='+encodeURIComponent(q)+'&page_size=25&fields='+F,9000);list=(j.hits||[]).map(offMap).filter(Boolean)}catch(e){}
+  if(!list||!list.length){try{const j=await getJson('https://world.openfoodfacts.org/cgi/search.pl?search_terms='+encodeURIComponent(q)+'&search_simple=1&action=process&json=1&page_size=20&fields='+F,15000);list=(j.products||[]).map(offMap).filter(Boolean)}catch(e){if(!list)list=null}}
+  results=list===null?['err']:list.length?list:['none'];
   const el=$('#results');if(el)el.innerHTML=resultsHtml();
 }
 async function lookup(code){
