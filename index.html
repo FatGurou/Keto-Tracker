@@ -130,6 +130,7 @@ ul.plain{margin:6px 0;padding-left:20px}
 <div class="sheet" id="sheet"><div id="sheetBody"></div></div>
 <div id="toast" role="status"></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
+<input type="file" id="barcodeFile" accept="image/*" hidden>
 
 <script>
 {
@@ -382,7 +383,8 @@ function vFood(){
   <div class="big">${Math.round(t.kcal)}<small> kcal${al?` of ${al.today}`:''}</small></div>
   <div class="mute">Protein ${r1(t.p)} g · Fat ${r1(t.f)} g · Net carbs ${r1(t.c)} g${c?` of ${c.carbs}`:''}</div></section>`;
   h+=`<section class="card"><h2>Add food</h2><label>Meal<select id="meal">${['Breakfast','Lunch','Dinner','Snack'].map(m=>`<option ${m===meal?'selected':''}>${m}</option>`).join('')}</select></label>
-  <form id="searchForm" class="row" style="margin-top:10px"><input id="q" type="search" placeholder="Search food or product" value="${esc(searchQ)}" style="flex:1;min-width:160px"><button class="pri">Search</button><button type="button" data-act="scan">Scan barcode</button></form>
+  <form id="searchForm" class="row" style="margin-top:10px"><input id="q" type="search" placeholder="Search food or product" value="${esc(searchQ)}" style="flex:1;min-width:160px"><button class="pri">Search</button></form>
+  <div class="row" style="margin-top:8px"><button type="button" data-act="scan">Scan barcode</button><button type="button" data-act="labelEntry">Add from label</button></div>
   <div id="results" class="list" style="margin-top:10px">${resultsHtml()}</div>
   <h2 style="margin-top:14px">${q?'Matching quick foods':'Quick foods'}</h2><div class="list">${quick.map((x,i)=>`<div class="item"><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.label||x.g+' g')} · ${Math.round(x.per.kcal*x.g/100)} kcal · per 100 g: ${Math.round(x.per.kcal)} kcal, ${r1(x.per.c)} g carbs</div></div>${carbTag(x.per.c)}<button data-act="pickLib" data-v="${lib.indexOf(x)}">Add</button></div>`).join('')||'<p class="mute">No quick food matches. Use Search to look it up online.</p>'}</div>
   <p class="mute">Values are approximate. Online results come from Open Food Facts; EU labels list carbs without fibre, so they're already net.</p>
@@ -542,23 +544,74 @@ async function search(q){
 async function lookup(code){
   toast('Looking up '+code+'…');
   try{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'.json?fields=product_name,brands,nutriments,serving_quantity');const j=await r.json();
-    const it=j.status===1?offMap(j.product):null;if(it)openSheet(it);else{closeSheet();toast('Product not found. Try searching by name.')}}catch(e){closeSheet();toast('Couldn\'t reach the food database.')}
+    const it=j.status===1?offMap(j.product):null;if(it)openSheet(it);else notFound(code)}catch(e){notFound(code,true)}
+}
+function notFound(code,offline){
+  $('#sheetBody').innerHTML=`<div class="row between"><h2 style="margin:0;font-size:18px">${offline?'Couldn\'t reach the food database':'Product not in the database'}</h2><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+  <p class="mute">Barcode ${esc(code)}. ${offline?'Check your connection, or':'Many local products aren\'t listed yet.'} Copy the values from the nutrition label instead. The app remembers the product after that.</p>
+  <button class="pri" data-act="labelEntry">Add from label</button>`;
+  $('#sheet').classList.add('open');
 }
 function askCode(msg){
-  $('#sheetBody').innerHTML=`<div class="row between"><h2 style="margin:0;font-size:18px">Barcode</h2><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${msg?`<p class="mute">${msg}</p>`:''}
-  <form id="codeForm" class="row"><input id="code" inputmode="numeric" placeholder="Barcode number" style="flex:1"><button class="pri">Look up</button></form>`;
+  $('#sheetBody').innerHTML=`<div class="row between"><h2 style="margin:0;font-size:18px">Barcode</h2><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>${msg?`<p class="mute">${esc(msg)}</p>`:''}
+  <form id="codeForm" class="row"><input id="code" inputmode="numeric" placeholder="Barcode number" style="flex:1"><button class="pri">Look up</button></form>
+  <button data-act="barcodePhoto">Use a photo of the barcode</button>`;
   $('#sheet').classList.add('open');
 }
+function loadScript(src){return new Promise((res,rej)=>{const old=document.querySelector('script[src="'+src+'"]');if(old&&old.dataset.ok){res();return}
+  const s=document.createElement('script');s.src=src;s.onload=()=>{s.dataset.ok=1;res()};s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)})}
+const ZX_URL='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+let zxReader=null;
+function zxNew(){const Z=window.ZXing,h=new Map();
+  h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E]);h.set(Z.DecodeHintType.TRY_HARDER,true);
+  return new Z.BrowserMultiFormatReader(h,250)}
 async function scan(){
-  if(!('BarcodeDetector'in window)||!navigator.mediaDevices){askCode('Camera scanning isn\'t supported in this browser. Type the number under the barcode.');return}
-  let det;try{det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']})}catch(e){askCode('Camera scanning isn\'t available. Type the number instead.');return}
-  $('#sheetBody').innerHTML=`<div class="row between"><h2 style="margin:0;font-size:18px">Point at the barcode</h2><button class="x" data-act="closeSheet" aria-label="Close">×</button></div><video id="vid" playsinline muted></video><button data-act="typeCode">Type the number instead</button>`;
+  $('#sheetBody').innerHTML=`<div class="row between"><h2 style="margin:0;font-size:18px">Point at the barcode</h2><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+  <video id="vid" playsinline muted></video><p class="mute" id="scanMsg">Starting the camera… Hold the barcode flat, about 15 cm away, in good light.</p>
+  <div class="row"><button data-act="barcodePhoto">Use a photo</button><button data-act="typeCode">Type the number</button><button data-act="labelEntry">Add from label</button></div>`;
   $('#sheet').classList.add('open');
-  try{scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){askCode('Camera permission was refused. Type the number instead.');return}
-  const v=$('#vid');v.srcObject=scanStream;await v.play().catch(()=>{});
-  const loop=async()=>{if(!scanStream)return;try{const c=await det.detect(v);if(c.length){const code=c[0].rawValue;stopScan();lookup(code);return}}catch(e){}requestAnimationFrame(loop)};loop();
+  try{await loadScript(ZX_URL)}catch(e){askCode('The scanner couldn\'t load. Check your connection, or type the number.');return}
+  if(!$('#vid'))return;
+  zxReader=zxNew();let done=false;
+  try{await zxReader.decodeFromConstraints({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}},$('#vid'),r=>{
+      if(r&&!done){done=true;const code=r.getText();if(navigator.vibrate)navigator.vibrate(80);stopScan();lookup(code)}});
+    const m=$('#scanMsg');if(m)m.textContent='Scanning… Hold the barcode flat, about 15 cm away, in good light.'}
+  catch(e){stopScan();askCode('The camera couldn\'t start. Allow camera access for this app, or type the number.')}
 }
-function stopScan(){if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}}
+function stopScan(){if(zxReader){try{zxReader.reset()}catch(e){}zxReader=null}if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null}}
+async function barcodeFromPhoto(file){
+  toast('Looking for a barcode…');
+  try{await loadScript(ZX_URL)}catch(e){toast('The scanner couldn\'t load. Check your connection.');return}
+  const url=URL.createObjectURL(file);
+  try{const r=await zxNew().decodeFromImageUrl(url);lookup(r.getText())}catch(e){askCode('No barcode found in that photo. Try a sharper, closer photo, or type the number.')}
+  finally{URL.revokeObjectURL(url)}
+}
+
+/* enter values from a nutrition label, with a sanity check */
+function labelForm(v,raw){
+  const val=x=>x==null?'':x;
+  $('#sheetBody').innerHTML=`<div class="row between"><h2 style="margin:0;font-size:18px">Add from label</h2><button class="x" data-act="closeSheet" aria-label="Close">×</button></div>
+  <p class="mute">Copy the <b>per 100 g</b> column from the label. Carbs on EU labels are already net.</p>
+  <form id="labelForm" class="grid2">
+  <label style="grid-column:1/-1">Name<input name="name" required placeholder="e.g. Zorbas chocolate cake"></label>
+  <label>kcal per 100 g<input name="kcal" type="number" step="any" inputmode="decimal" required value="${esc(val(v.kcal))}"></label>
+  <label>Protein g<input name="p" type="number" step="any" inputmode="decimal" required value="${esc(val(v.p))}"></label>
+  <label>Fat g<input name="f" type="number" step="any" inputmode="decimal" required value="${esc(val(v.f))}"></label>
+  <label>Carbs g<input name="c" type="number" step="any" inputmode="decimal" required value="${esc(val(v.c))}"></label>
+  <label>Usual portion (g)<input name="g" type="number" step="any" inputmode="decimal" value="${esc(v.portion)}"></label>
+  <label>Portion name<input name="label" placeholder="e.g. 1 piece"></label>
+  <p id="labelCheck" class="mute" style="grid-column:1/-1;margin:0"></p>
+  <button class="pri" style="grid-column:1/-1">Save and add</button></form>
+`;
+  $('#sheet').classList.add('open');labelCheck();
+}
+function labelCheck(){
+  const f=$('#labelForm'),el=$('#labelCheck');if(!f||!el)return;
+  const g=n=>+f.elements[n].value||0,kc=g('kcal'),est=4*g('p')+9*g('f')+4*g('c');
+  if(!kc){el.textContent='';return}
+  const off=Math.abs(est-kc)/kc;
+  el.innerHTML=off>0.2?`<span style="color:var(--bad);font-weight:700">These numbers don't add up (they make about ${Math.round(est)} kcal, not ${Math.round(kc)}). One value is probably mistyped. Check it against the label.</span>`:'Numbers add up.';
+}
 
 /* notifications */
 let swReg=null;
@@ -601,6 +654,8 @@ const acts={
   closeSheet,
   scan,
   typeCode:()=>{stopScan();askCode('')},
+  labelEntry:()=>{stopScan();labelForm({portion:100},'')},
+  barcodePhoto:()=>{stopScan();$('#barcodeFile').click()},
   goDay:b=>{view=b.dataset.v;tab='today';render();scrollTo(0,0)},
   remind:async()=>{const rm=S.settings.remind;
     if(!('Notification'in window)){toast('This browser doesn\'t support notifications');return}
@@ -625,11 +680,13 @@ document.addEventListener('change',e=>{
     const v=el.type==='number'||/^(weighDay|deficit|every|from|to)$/.test(path[0])?(el.value===''?'':+el.value):el.value;o[path[0]]=v;save();render();return}
   if(el.dataset.day==='walkMin'){day(view).walkMin=el.value;save();return}
   if(el.id==='meal'){meal=el.value;return}
+  if(el.id==='barcodeFile'&&el.files[0]){const f=el.files[0];el.value='';barcodeFromPhoto(f);return}
   if(el.id==='importFile'&&el.files[0]){const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(!j||typeof j!=='object'||!j.settings)throw 0;S=merge(structuredClone(DEF),j);save();render();toast('Backup imported')}catch(x){toast('That file isn\'t a Keto Tracker backup')}el.value=''};r.readAsText(el.files[0])}
 });
 let nt;document.addEventListener('input',e=>{
   if(e.target.dataset.day==='notes'){const v=e.target.value;clearTimeout(nt);nt=setTimeout(()=>{day(view).notes=v;save()},400)}
   if(e.target.id==='grams')preview();
+  if(e.target.closest&&e.target.closest('#labelForm'))labelCheck();
   if(e.target.id==='q'){searchQ=e.target.value}
 });
 document.addEventListener('submit',e=>{
@@ -638,6 +695,8 @@ document.addEventListener('submit',e=>{
   if(f.id==='customForm'){S.custom.unshift({name:String(fd.get('name')).trim(),per:{kcal:+fd.get('kcal'),p:+fd.get('p'),f:+fd.get('f'),c:+fd.get('c'),fib:0},g:+fd.get('g')||100,label:String(fd.get('label')||'').trim()});save();render();toast('Custom food saved');return}
   if(f.id==='weighForm'){const date=fd.get('date'),kg=r1(+fd.get('kg')),waist=fd.get('waist')?+fd.get('waist'):'';if(!kg)return;
     S.weights=S.weights.filter(w=>w.date!==date);S.weights.push({date,kg,waist});save();render();toast('Weigh-in saved');return}
+  if(f.id==='labelForm'){const item={name:String(fd.get('name')).trim(),per:{kcal:+fd.get('kcal'),p:+fd.get('p'),f:+fd.get('f'),c:+fd.get('c'),fib:0},g:+fd.get('g')||100,label:String(fd.get('label')||'').trim()};
+    S.custom.unshift(item);save();openSheet(item);toast('Saved to your foods');return}
   if(f.id==='codeForm'){const c=$('#code').value.replace(/\D/g,'');if(c)lookup(c)}
 });
 render();
